@@ -1,3 +1,4 @@
+#include <stdio.h>
 #define AIDS_IMPLEMENTATION
 #define AIDS_BUILD_IMPLEMENTATION
 #define AIDS_CLI_IMPLEMENTATION
@@ -16,7 +17,9 @@
 #define COMMON_CFLAGS                                                          \
     "-Wall", "-Wextra", "-Wpedantic", "-std=gnu23", "-Iinclude", "-c"
 
-#define DEV_CFLAGS COMMON_CFLAGS, "-O0", "-ggdb3", "-DDEBUG"
+#define DEV_CFLAGS                                                             \
+    COMMON_CFLAGS, "-g3", "-O0", "-ggdb3", "-DDEBUG",                          \
+        "-fsanitize=address,undefined", "-fno-omit-frame-pointer"
 
 #define RELEASE_CFLAGS COMMON_CFLAGS, "-O2", "-DNDEBUG"
 
@@ -73,6 +76,23 @@ int main(int argc, char** argv) {
     if (!exists(BUILD)) {
         directory_create(BUILD);
     }
+    if (needs_rebuild(INCLUDE "yabs_core.h", SOURCES(SRC "yabs_core.lua"),
+                      DEPS())) {
+        FILE* lua = fopen(SRC "yabs_core.lua", "r");
+        FILE* header = fopen(INCLUDE "yabs_core.h", "w");
+        fprintf(header, "#pragma once\n"
+                        "static char yabs_core_bytes[] = {");
+        int byte;
+        while ((byte = fgetc(lua)) != EOF) {
+            fprintf(header, "0x%02X,", (unsigned char)byte);
+        }
+
+        fprintf(header, "\n};\n"
+                        "#define YABS_CORE_SIZE (sizeof(yabs_core_bytes))\n");
+
+        fclose(lua);
+        fclose(header);
+    }
 
     if (release) {
         if (!exists(BUILD "" RELEASE)) {
@@ -80,10 +100,14 @@ int main(int argc, char** argv) {
         }
         build_cc(OBJECT(BUILD "" RELEASE "main"), SOURCES(SRC "main.c"), DEPS(),
                  FLAGS(RELEASE_CFLAGS), NULL);
+        build_cc(OBJECT(BUILD "" RELEASE "lua_funcs"),
+                 SOURCES(SRC "lua_funcs.c"), DEPS(), FLAGS(RELEASE_CFLAGS),
+                 NULL);
 
         build_cc(EXECUTABLE(BUILD "" RELEASE "main"),
-                 SOURCES(BUILD "" RELEASE "main.o"), DEPS(),
-                 FLAGS("-llua", "-lm"), NULL);
+                 SOURCES(OBJECT(BUILD "" RELEASE "main"),
+                         OBJECT(BUILD "" RELEASE "lua_funcs")),
+                 DEPS(), FLAGS("-llua", "-lm"), NULL);
 
     } else {
         if (!exists(BUILD "" DEV)) {
@@ -93,8 +117,13 @@ int main(int argc, char** argv) {
         build_cc(OBJECT(BUILD "" DEV "main"), SOURCES(SRC "main.c"), DEPS(),
                  FLAGS(DEV_CFLAGS), NULL);
 
+        build_cc(OBJECT(BUILD "" DEV "lua_funcs"), SOURCES(SRC "lua_funcs.c"),
+                 DEPS(), FLAGS(DEV_CFLAGS), NULL);
+
         build_cc(EXECUTABLE(BUILD "" DEV "main"),
-                 SOURCES(BUILD "" DEV "main.o"), DEPS(), FLAGS("-llua", "-lm"),
+                 SOURCES(OBJECT(BUILD "" DEV "main"),
+                         OBJECT(BUILD "" DEV "lua_funcs")),
+                 DEPS(), FLAGS("-llua", "-lm", "-fsanitize=address,undefined"),
                  NULL);
     }
 

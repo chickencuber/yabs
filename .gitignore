@@ -2,3 +2,4 @@
 /.cache
 /compile_commands.json
 /aids
+/include/yabs_core.h
