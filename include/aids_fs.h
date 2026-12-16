@@ -12,7 +12,9 @@ typedef struct {
 IMPORT int file_stat(const char* path, FileInfo* info);
 IMPORT int directory_create(const char* path);
 IMPORT bool exists(const char* path);
-EXPORT int directory_remove(const char* path);
+IMPORT int directory_remove(const char* path);
+IMPORT int file_copy(const char* source, const char* destination);
+
 #endif /*AIDS_FS_H*/
 
 #ifdef AIDS_FS_IMPLEMENTATION
@@ -25,6 +27,43 @@ EXPORT int directory_remove(const char* path);
 #else
 #include <sys/stat.h>
 #endif
+
+EXPORT int file_copy(const char* source, const char* destination) {
+    FILE* src = fopen(source, "rb");
+    if (!src)
+        return -1;
+
+    FILE* dst = fopen(destination, "wb");
+    if (!dst) {
+        fclose(src);
+        return -1;
+    }
+
+    char buffer[8192];
+    size_t bytes;
+    int status = 0;
+
+    while ((bytes = fread(buffer, 1, sizeof(buffer), src)) > 0) {
+        if (fwrite(buffer, 1, bytes, dst) != bytes) {
+            status = -1;
+            break;
+        }
+    }
+
+    if (ferror(src))
+        status = -1;
+
+    if (fclose(src) != 0)
+        status = -1;
+
+    if (fclose(dst) != 0)
+        status = -1;
+
+    if (status != 0)
+        remove(destination);
+
+    return status;
+}
 
 EXPORT int file_stat(const char* path, FileInfo* info) {
 #ifdef _WIN32

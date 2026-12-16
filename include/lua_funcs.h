@@ -3,7 +3,6 @@
 #include "aids.h"
 #include <lua.h>
 
-
 typedef struct Func Func;
 struct Func {
     lua_CFunction func;
@@ -14,3 +13,6 @@ typedef DA(Func) Funcs;
 
 extern Funcs funcs;
 
+bool luaL_checkboolean(lua_State* L, int index);
+
+char* pathJoinNormalize(Allocator* alloc, const char* a, const char* b);

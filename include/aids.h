@@ -26,6 +26,8 @@ typedef uint32_t u32;
 typedef uint64_t u64;
 typedef unsigned __int128 u128;
 
+#define auto __auto_type
+
 typedef int8_t i8;
 typedef int16_t i16;
 typedef int32_t i32;
