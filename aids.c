@@ -10,7 +10,7 @@
 
 #define BUILD "build/"
 #define DEV "dev/"
-#define RELEASE "release/"
+#define RELEASE "dev-release/"
 #define SRC "src/"
 #define INCLUDE "include/"
 
