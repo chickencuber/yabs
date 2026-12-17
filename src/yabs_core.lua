@@ -13,26 +13,57 @@ M.C_EXTENSIONS = {
     hxx = true,
 }
 
+local function parse_d(path)
+    local file = io.open(path, "r")
+    if file == nil then
+        return {}
+    end
+    local contents = file:read("*a")
+    file:close()
+    contents = contents:gsub("\\\r?\n", "")
+    local deps = {}
+    local collect = false
+    local escape = 0
+    local d = ""
+    for i = 1, #contents do
+        local c = contents:sub(i, i)
+        if escape > 0 and collect then
+            d = d .. c
+        elseif collect then
+            if c == "\\" then
+                escape = 2
+            elseif c:match("%s") then
+                if #d > 0 then
+                    table.insert(deps, d)
+                end
+                d = ""
+            else
+                d = d .. c
+            end
+        elseif escape == 0 then
+            if c == "\\" then
+                escape = 2
+            else
+                if c == ":" then
+                    collect = true
+                end
+            end
+        end
+        if escape > 0 then
+            escape = escape - 1
+        end
+    end
+    if #d > 0 then
+        table.insert(deps, d)
+    end
+    return deps
+end
+
 M.GCC = newDriver {
     "gcc",
     cpp = "g++",
-    deps_parse = function(path, output)
-        local file = io.open(path, "r")
-        if file == nil then
-            return {}
-        end
-        local contents = file:read("*a")
-        file:close()
-        contents = contents:gsub("\\\r?\n", " ")
-
-        local escaped = output:gsub("([^%w])", "%%%1")
-        contents = contents:gsub("^" .. escaped .. ":%s*", "", 1)
-        local deps = {}
-        for dep in contents:gmatch("%S+") do
-            table.insert(deps, dep)
-        end
-        return deps
-    end,
+    --TASK(20261216-030542-793-n6-c32126de): make this properly handle dependencies with spaces in the name
+    deps_parse = parse_d,
     dep_name = function(output)
         return output .. ".d"
     end,
@@ -86,23 +117,8 @@ M.GCC = newDriver {
 M.CLANG = newDriver {
     "clang",
     cpp = "clang++",
-    deps_parse = function(path, output)
-        local file = io.open(path, "r")
-        if file == nil then
-            return {}
-        end
-        local contents = file:read("*a")
-        file:close()
-        contents = contents:gsub("\\\r?\n", " ")
-
-        local escaped = output:gsub("([^%w])", "%%%1")
-        contents = contents:gsub("^" .. escaped .. ":%s*", "", 1)
-        local deps = {}
-        for dep in contents:gmatch("%S+") do
-            table.insert(deps, dep)
-        end
-        return deps
-    end,
+    --TASK(20261216-030542-793-n6-c32126de): make this properly handle dependencies with spaces in the name
+    deps_parse = parse_d,
     dep_name = function(output)
         return output .. ".d"
     end,

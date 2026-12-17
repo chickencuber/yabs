@@ -56,12 +56,11 @@ CommandBuilder make_compiler(Allocator* alloc, Driver* driver) {
 
 // if it returns a bool its optional
 bool deps_parse(lua_State* L, Driver* driver, Strings* includes,
-                const char* path, const char* output) {
+                const char* path) {
     if (driver->deps_parse == LUA_NOREF)
         return false;
     lua_pushstring(L, path);
-    lua_pushstring(L, output);
-    call_and_append_strings(L, includes, driver->deps_parse, 2);
+    call_and_append_strings(L, includes, driver->deps_parse, 1);
     return true;
 }
 bool dep_name(lua_State* L, Driver* driver, const char* output, char** name) {

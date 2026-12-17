@@ -20,6 +20,113 @@
 #include <string.h>
 
 #include "globals.h"
+// TASK(20261216-030458-054-n6-9b77ee7b): make this generate
+// compile_commands.json
+
+const char* C_EXTENSIONS[] = {"c",   "h",  "cpp", "cc",  "c++",
+                              "hpp", "hh", "h++", "cxx", "hxx"};
+
+void json_write_string(FILE* file, const char* str) {
+    fputc('"', file);
+
+    for (const unsigned char* p = (const unsigned char*)str; *p; p++) {
+        switch (*p) {
+        case '"':
+            fputs("\\\"", file);
+            break;
+        case '\\':
+            fputs("\\\\", file);
+            break;
+        case '\n':
+            fputs("\\n", file);
+            break;
+        case '\r':
+            fputs("\\r", file);
+            break;
+        case '\t':
+            fputs("\\t", file);
+            break;
+        case '\b':
+            fputs("\\b", file);
+            break;
+        case '\f':
+            fputs("\\f", file);
+            break;
+        default:
+            if (*p < 0x20)
+                fprintf(file, "\\u%04x", *p);
+            else
+                fputc(*p, file);
+        }
+    }
+
+    fputc('"', file);
+}
+
+bool is_c_file(const char* file) {
+    const char* ext = strrchr(file, '.');
+    if (!ext)
+        return false;
+
+    ext++;
+
+    for (size_t i = 0; i < sizeof(C_EXTENSIONS) / sizeof(C_EXTENSIONS[0]);
+         i++) {
+        if (strcmp(ext, C_EXTENSIONS[i]) == 0)
+            return true;
+    }
+
+    return false;
+}
+
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
+
+bool path_chdir(const char* path) {
+#ifdef _WIN32
+    return _chdir(path) == 0;
+#else
+    return chdir(path) == 0;
+#endif
+}
+
+char* path_getcwd() {
+#ifdef _WIN32
+    return _getcwd(NULL, 0);
+#else
+    return getcwd(NULL, 0);
+#endif
+}
+
+typedef struct CompileCommand CompileCommand;
+struct CompileCommand {
+    Strings arguments;
+    const char* file;
+    char* directory;
+    const char* output;
+};
+typedef DA(CompileCommand) CompileCommands;
+
+void add_compile_command(CompileCommands* cc, CommandBuilder* cmd,
+                         const char* output, const char* file) {
+    if (cc == NULL)
+        return;
+    CompileCommand c = {
+        .output = output,
+        .directory = path_getcwd(),
+        .file = file,
+        .arguments = {},
+    };
+    da_init(&c.arguments, &DEFAULT_ALLOCATOR);
+    da_append(&c.arguments, strdup(cmd->program));
+    da_foreach(it, &cmd->args) {
+        da_append(&c.arguments, from_string(it, &DEFAULT_ALLOCATOR));
+    }
+    da_append(cc, c);
+}
 
 #ifdef _WIN32
 #define SYSTEM_OBJECT ".obj"
@@ -191,7 +298,8 @@ bool needs_rebuild_c(const char* output, const char* source, bool dirty) {
 }
 
 bool build_target(lua_State* L, Driver* driver, Targets* targets,
-                  Config* config, const char* name, ArgList* args) {
+                  Config* config, const char* name, ArgList* args,
+                  CompileCommands* cc) {
     // stupid way to do this but im too lazy to do it the "right" way
 #define print(...)                                                             \
     do {                                                                       \
@@ -214,7 +322,8 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
 
     bool dirty = false;
     da_foreach(dependency, &target->depends) {
-        dirty |= build_target(L, driver, targets, config, *dependency, NULL);
+        dirty |=
+            build_target(L, driver, targets, config, *dependency, NULL, cc);
     }
 
     switch (target->type) {
@@ -224,7 +333,7 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
         assert(exists(embed.input), "file '%s' must exist\n", embed.input);
         if (needs_rebuild_c(embed.output, embed.input, dirty)) {
             run_embed(embed.input, embed.output, name);
-            print("[Info]: embeded '%s'\n", name);
+            print("[Info]: embedded '%s'\n", name);
             return true;
         }
         return false;
@@ -246,9 +355,8 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             if (dep_name(L, driver, obj.output, &output_name)) {
                 Strings includes = {};
                 da_init(&includes, &DEFAULT_ALLOCATOR);
-                assert(
-                    deps_parse(L, driver, &includes, output_name, obj.output),
-                    "[Error]: deps_parse must exist in driver\n");
+                assert(deps_parse(L, driver, &includes, output_name),
+                       "[Error]: deps_parse must exist in driver\n");
                 deps_rebuild = needs_rebuild(obj.output, includes, false);
                 da_free_call(&includes, it, { free((void*)*it); });
             }
@@ -279,6 +387,12 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
                 panic("[Error]: '" STRING "' exited with %d\nexiting build\n",
                       FMTSTRING(&s), status);
             }
+            for (size_t i = 0; i < obj.sources.len; i++) {
+                const char* file = da_get(&obj.sources, i);
+                if (is_c_file(file)) {
+                    add_compile_command(cc, &cmd, obj.output, file);
+                }
+            }
             command_destroy(&cmd);
             print("[Info]: made object '%s'\n", name);
             return true;
@@ -295,9 +409,8 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             if (dep_name(L, driver, obj.output, &output_name)) {
                 Strings includes = {};
                 da_init(&includes, &DEFAULT_ALLOCATOR);
-                assert(
-                    deps_parse(L, driver, &includes, output_name, obj.output),
-                    "[Error]: deps_parse must exist in driver\n");
+                assert(deps_parse(L, driver, &includes, output_name),
+                       "[Error]: deps_parse must exist in driver\n");
                 deps_rebuild = needs_rebuild(obj.output, includes, false);
                 da_free_call(&includes, it, { free((void*)*it); });
             }
@@ -331,6 +444,12 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
                 String s = command_string(&cmd, &DEFAULT_ALLOCATOR);
                 panic("[Error]: '" STRING "' exited with %d\nexiting build\n",
                       FMTSTRING(&s), status);
+            }
+            for (size_t i = 0; i < obj.sources.len; i++) {
+                const char* file = da_get(&obj.sources, i);
+                if (is_c_file(file)) {
+                    add_compile_command(cc, &cmd, obj.output, file);
+                }
             }
             command_destroy(&cmd);
             print("[Info]: made executable'%s'\n", name);
@@ -456,6 +575,8 @@ int main(int argc, char** argv) {
         "\n    project defined subcommands are defined in yabs.lua\n");
     argHelp(parser);
     Str* subcommand = argString(parser, "subcommand", "the chosen subcommand");
+    bool* compile_commands = argFlag(parser, "export-compile-commands", "e",
+                                     "exports compile commands");
     ArgList* rest = argRest(
         parser, "rest",
         "the rest of the args, used for if the subcommand accepts args");
@@ -474,7 +595,8 @@ int main(int argc, char** argv) {
     char* config_c = str_to_cstr(*config, &DEFAULT_ALLOCATOR);
 
     char* d = str_to_cstr(*dir, &DEFAULT_ALLOCATOR);
-    char* s = pathJoinNormalize(&DEFAULT_ALLOCATOR, d, "yabs.lua");
+    char* s = "yabs.lua";
+    assert(path_chdir(d), "failed to change directory to '%s'\n", d);
     FREE(&DEFAULT_ALLOCATOR, d);
     assert(exists(s), "file %s doesn't exist\n", s);
 
@@ -540,13 +662,17 @@ int main(int argc, char** argv) {
         const char* error = lua_tostring(L, -1);
         fprintf(stderr, "Lua error: %s\n", error ? error : "unknown error");
         lua_pop(L, 1);
-        FREE(&DEFAULT_ALLOCATOR, s);
         lua_close(L);
         FREE(&DEFAULT_ALLOCATOR, config_c);
         freeArgParser(parser);
         return 1;
     }
     assert(project.configs.len > 0, "at least one config must exist\n");
+
+    if (*compile_commands)
+        da_append(
+            &project.artifacts,
+            ((Artifact){.path = "compile_commands.json", .is_dir = false}));
     // built in subcommands
     if (str_equal_cstr(*subcommand, "help")) {
         printf("use yabs -h or yabs --help for yabs builtin "
@@ -572,7 +698,6 @@ int main(int argc, char** argv) {
             else
                 printf("    %s\n", entry->name);
         }
-        FREE(&DEFAULT_ALLOCATOR, s);
         da_free(&entries);
         lua_close(L);
         FREE(&DEFAULT_ALLOCATOR, config_c);
@@ -586,13 +711,15 @@ int main(int argc, char** argv) {
                 } else {
                     remove(entry->path);
                 }
+
+                log("[Debug]: removed artifact %s\n",
+                    entry->path);
             } else {
                 log("[Debug]: artifact %s does not exist, skipping\n",
                     entry->path);
             }
         }
         // this makes me wish c had defer
-        FREE(&DEFAULT_ALLOCATOR, s);
         FREE(&DEFAULT_ALLOCATOR, config_c);
         lua_close(L);
         freeArgParser(parser);
@@ -613,19 +740,82 @@ int main(int argc, char** argv) {
         }
     }
     assert(config_s != NULL, "config '%s' must exists\n", config_a);
+    CompileCommands* c = NULL;
+    if (*compile_commands) {
+        c = ALLOC(&DEFAULT_ALLOCATOR, sizeof(CompileCommands));
+        da_init(c, &DEFAULT_ALLOCATOR);
+    }
 
     char* subcommand_cstr = str_to_cstr(*subcommand, &DEFAULT_ALLOCATOR);
     // this is where we start building the project
     // flat dependency resolusion for now
     bool built = build_target(L, driver, &project.targets, config_s,
-                              subcommand_cstr, rest);
+                              subcommand_cstr, rest, c);
     if (!built) {
         printf("[Info]: nothing to do\n");
     }
 
+    if (c != NULL) {
+        FILE* compile_commands = fopen("compile_commands.json", "w");
+
+        fprintf(compile_commands, "[\n");
+
+        // "file": "src/main.c",
+        // "arguments": [
+        //   "/usr/bin/gcc",
+        //   "src/main.c",
+        //   "-o",
+        //   "build/dev/main.o",
+        //   "-Wall",
+        //   "-Wextra",
+        //   "-Wpedantic",
+        //   "-std=gnu23",
+        //   "-Iinclude",
+        //   "-c",
+        //   "-O0",
+        //   "-ggdb3",
+        //   "-DDEBUG"
+        // ],
+        // "directory": "/mnt/wwn-0x50014ee26a7ba406-part1/programming/C/yabs",
+        // "output": "build/dev/main.o"
+
+        bool first_command = true;
+        da_foreach(command, c) {
+            if (!first_command)
+                fprintf(compile_commands, ",\n");
+            first_command = false;
+            fprintf(compile_commands, "    {\n");
+            fprintf(compile_commands, "        \"file\": \"%s\",\n",
+                    command->file);
+            fprintf(compile_commands, "        \"arguments\": [\n");
+            bool first = true;
+            da_foreach(arg, &command->arguments) {
+                if (!first)
+                    fprintf(compile_commands, ",\n");
+                fprintf(compile_commands, "            ");
+                json_write_string(compile_commands, *arg);
+                first = false;
+            }
+            fprintf(compile_commands, "\n        ],\n");
+            fprintf(compile_commands, "        \"directory\": \"%s\",\n",
+                    command->directory);
+            fprintf(compile_commands, "        \"output\": \"%s\"",
+                    command->output);
+            fprintf(compile_commands, "\n    }");
+        }
+
+        fprintf(compile_commands, "\n]\n");
+        printf("[Info]: created compile_commands.json\n");
+        fclose(compile_commands);
+
+        da_free_call(c, it, {
+            da_free_call(&it->arguments, ch, free((void*)*ch););
+            free(it->directory);
+        });
+        FREE(&DEFAULT_ALLOCATOR, c);
+    }
     FREE(&DEFAULT_ALLOCATOR, config_c);
     FREE(&DEFAULT_ALLOCATOR, subcommand_cstr);
-    FREE(&DEFAULT_ALLOCATOR, s);
     lua_close(L);
     freeArgParser(parser);
     return 0;

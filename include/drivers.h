@@ -8,7 +8,7 @@ CommandBuilder make_compiler(Allocator* alloc, Driver* driver);
 // if it returns a bool its optional
 
 bool deps_parse(lua_State* L, Driver* driver, Strings* includes,
-                const char* path, const char* output);
+                const char* path);
 bool dep_name(lua_State* L, Driver* driver, const char* output, char** name);
 bool add_deps(lua_State* L, Driver* driver, CommandBuilder* cmd,
               const char* output);
