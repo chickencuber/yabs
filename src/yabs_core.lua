@@ -1,4 +1,4 @@
-local M = {};
+local M = {}
 
 M.C_EXTENSIONS = {
     c = true,
@@ -202,6 +202,45 @@ function M.executable(obj)
     }
     local link_depends = { config_dir }
     local link_src = {}
+
+    local lib_dir = pathJoin(USER_DATA_PREFIX, "yabs")
+    if not exists(lib_dir) then
+        mkdir(lib_dir)
+    end
+    lib_dir = pathJoin(lib_dir, "libs")
+    if not exists(lib_dir) then
+        mkdir(lib_dir)
+    end
+
+    local old = getcwd()
+
+    obj.search_link = obj.search_link or {}
+    obj.includes = obj.includes or {}
+
+    for _, value in ipairs(obj.libs) do
+        ::redo::
+        if value.path ~= nil then
+            chdir(old)
+            chdir(value.path) -- may be a relative path
+            if value.include then
+                table.insert(obj.includes, pathJoin(value.path, value.include))
+            end
+            if value.libs then
+                table.insert(obj.search_link, pathJoin(value.path, value.libs))
+            end
+            os.execute(value.make_command)
+        elseif value.git ~= nil then
+            chdir(lib_dir)
+            local name = value.git:match("([^/]+)%.git$") or value.git:match("([^/]+)$")
+            value.path = pathJoin(lib_dir, name)
+            if not exists(value.path) then
+                run("git", { "clone", "-b", value.branch or "main", value.git, name })
+            end
+            goto redo
+        end
+    end
+    chdir(old)
+
     for _, source in ipairs(obj.sources) do
         local name_ext = fileName(source)
         local name, ext = removeExtension(name_ext)
@@ -226,6 +265,7 @@ function M.executable(obj)
 
     local link_n = "_" .. obj[1] .. "_dir_executable_" .. CONFIG .. ":" .. random_id(5)
     local exe_out = pathJoin(targetDir, obj[1]) .. SYSTEM_EXECUTABLE
+
     cc_executable {
         link_n,
         sources = link_src,
@@ -234,6 +274,7 @@ function M.executable(obj)
         hidden = true,
         output = exe_out,
         depends = link_depends,
+        search_link = obj.search_link,
     }
     command {
         obj[1],
@@ -261,4 +302,4 @@ function M.executable(obj)
     return C
 end
 
-return M;
+return M

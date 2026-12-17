@@ -73,6 +73,7 @@ struct LinkExe {
     const char* output;
     Strings sources;
     Strings includes;
+    Strings search_link;
     Libraries libraries;
 };
 

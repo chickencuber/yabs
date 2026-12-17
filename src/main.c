@@ -23,6 +23,10 @@
 // TASK(20261216-030458-054-n6-9b77ee7b): make this generate
 // compile_commands.json
 
+#ifdef TOML
+#include <tomlc17.h>
+#endif
+
 const char* C_EXTENSIONS[] = {"c",   "h",  "cpp", "cc",  "c++",
                               "hpp", "hh", "h++", "cxx", "hxx"};
 
@@ -77,28 +81,6 @@ bool is_c_file(const char* file) {
     }
 
     return false;
-}
-
-#ifdef _WIN32
-#include <direct.h>
-#else
-#include <unistd.h>
-#endif
-
-bool path_chdir(const char* path) {
-#ifdef _WIN32
-    return _chdir(path) == 0;
-#else
-    return chdir(path) == 0;
-#endif
-}
-
-char* path_getcwd() {
-#ifdef _WIN32
-    return _getcwd(NULL, 0);
-#else
-    return getcwd(NULL, 0);
-#endif
 }
 
 typedef struct CompileCommand CompileCommand;
@@ -196,6 +178,40 @@ const char* user_bin_prefix() {
     return path;
 #endif
 }
+const char* user_data_prefix() {
+#ifdef _WIN32
+    const char* path = getenv("LOCALAPPDATA");
+    return path ? path : "";
+
+#elif __APPLE__
+    static char path[4096];
+    const char* home = getenv("HOME");
+
+    if (!home)
+        return "";
+
+    snprintf(path, sizeof(path), "%s/Library/Application Support", home);
+    return path;
+
+#else
+    if (geteuid() == 0)
+        return "/usr/local/share";
+
+    const char* xdg = getenv("XDG_DATA_HOME");
+
+    if (xdg && xdg[0] == '/')
+        return xdg;
+
+    static char path[4096];
+    const char* home = getenv("HOME");
+
+    if (!home)
+        return "";
+
+    snprintf(path, sizeof(path), "%s/.local/share", home);
+    return path;
+#endif
+}
 
 bool commandExists(const char* command) {
     if (command == NULL) {
@@ -232,24 +248,26 @@ bool commandExists(const char* command) {
 void run_embed(const char* in, const char* out, const char* name) {
     FILE* input = fopen(in, "r");
     FILE* header = fopen(out, "w");
-    assert(input != NULL, "file '%s' doesn't exist\n", name);
-    fprintf(header,
-            "#pragma once\n"
-            "static char %s_bytes[] = {",
-            name);
-    int byte;
-    while ((byte = fgetc(input)) != EOF) {
-        fprintf(header, "0x%02X,", (unsigned char)byte);
-    }
     char* upper = strdup(name);
 
     for (char* p = upper; *p; p++)
         *p = (char)toupper((unsigned char)*p);
+    assert(input != NULL, "file '%s' doesn't exist\n", name);
+    fprintf(header,
+            "#ifndef %s_H\n"
+            "#define %s_H\n"
+            "static char %s_bytes[] = {",
+            upper, upper, name);
+    int byte;
+    while ((byte = fgetc(input)) != EOF) {
+        fprintf(header, "0x%02X,", (unsigned char)byte);
+    }
 
     fprintf(header,
             "\n};\n"
             "#define %s_SIZE (sizeof(yabs_core_bytes))\n",
             upper);
+    fprintf(header, "#endif\n");
     free(upper);
 
     fclose(input);
@@ -432,6 +450,9 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             da_foreach(include, &obj.includes) {
                 add_include(L, driver, &cmd, *include);
             }
+            da_foreach(link, &obj.search_link) {
+                add_search_link(L, driver, &cmd, *link);
+            }
             da_foreach(library, &obj.libraries) {
                 add_link(L, driver, &cmd, library->name, library->link);
             }
@@ -609,6 +630,9 @@ int main(int argc, char** argv) {
 
     lua_pushstring(L, user_bin_prefix());
     lua_setglobal(L, "USER_BIN_PREFIX");
+
+    lua_pushstring(L, user_data_prefix());
+    lua_setglobal(L, "USER_DATA_PREFIX");
 
     lua_pushstring(L, SYSTEM_OBJECT);
     lua_setglobal(L, "SYSTEM_OBJECT");

@@ -29,8 +29,10 @@ __attribute__((destructor)) void destruct_globals() {
             break;
 
         case TARGET_LINK_EXE:
+            da_free(&d->data.link_exe.includes);
             da_free(&d->data.link_exe.sources);
             da_free(&d->data.link_exe.libraries);
+            da_free(&d->data.link_exe.search_link);
             break;
         case TARGET_COMMAND:
             da_free(&d->data.command.args);

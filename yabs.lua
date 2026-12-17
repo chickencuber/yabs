@@ -47,15 +47,16 @@ local exe = executable {
 
     libs = {
         -- Ill figure this out later
-        -- {
-        --     "tomlc17",
-        --     -- path = "...",
-        --     git = "https://github.com/cktan/tomlc17.git",
-        --     make_command = "make",
-        --     include = "src/",
-        --     libs = "src/",
-        --     link = STATIC
-        -- },
+        {
+            "tomlc17",
+            -- path = "...",
+            git = "https://github.com/cktan/tomlc17.git",
+            branch = "main",
+            make_command = "make",
+            include = "src/",
+            libs = "src/",
+            -- link = STATIC
+        },
         {
             "lua",
         },

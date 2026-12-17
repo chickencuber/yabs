@@ -16,3 +16,7 @@ extern Funcs funcs;
 bool luaL_checkboolean(lua_State* L, int index);
 
 char* pathJoinNormalize(Allocator* alloc, const char* a, const char* b);
+
+char* path_getcwd();
+
+bool path_chdir(const char* path);

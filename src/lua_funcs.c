@@ -65,6 +65,28 @@ bool luaL_checkboolean(lua_State* L, int index) {
     return lua_toboolean(L, index);
 }
 
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
+
+bool path_chdir(const char* path) {
+#ifdef _WIN32
+    return _chdir(path) == 0;
+#else
+    return chdir(path) == 0;
+#endif
+}
+
+char* path_getcwd() {
+#ifdef _WIN32
+    return _getcwd(NULL, 0);
+#else
+    return getcwd(NULL, 0);
+#endif
+}
+
 // I know this shouldn't be here
 char* pathJoinNormalize(Allocator* alloc, const char* a, const char* b) {
     size_t alen = strlen(a);
@@ -470,6 +492,7 @@ RegisterLua(cc_executable) {
     Strings sources = lua_get_strings(L, 1, "sources");
     Strings depends = lua_get_strings(L, 1, "depends");
     Strings includes = lua_get_strings(L, 1, "includes");
+    Strings search_link = lua_get_strings(L, 1, "search_link");
     Libraries libraries = {};
 
     const char* output = LUA_VAL_REF(1, output, string, true);
@@ -488,6 +511,7 @@ RegisterLua(cc_executable) {
                    .output = output,
                    .sources = sources,
                    .libraries = libraries,
+                   .search_link = search_link,
                    .includes = includes,
                }),
            }));
@@ -746,4 +770,37 @@ RegisterLua(install) {
     FREE(&DEFAULT_ALLOCATOR, temp);
     FREE(&DEFAULT_ALLOCATOR, destination);
     return 0;
+}
+
+RegisterLua(chdir) {
+    const char* a = luaL_checkstring(L, 1);
+
+    bool b = chdir(a);
+    lua_pushboolean(L, b);
+    return 1;
+}
+
+RegisterLua(getcwd) {
+    char* path = path_getcwd();
+
+    if (!path)
+        return luaL_error(L, "failed to allocate path");
+
+    lua_pushstring(L, path);
+    FREE(&DEFAULT_ALLOCATOR, path);
+    return 1;
+}
+
+RegisterLua(mkdir) {
+    const char* a = luaL_checkstring(L, 1);
+    int i = directory_create(a);
+    lua_pushinteger(L, i);
+    return 1;
+}
+
+RegisterLua(exists) {
+    const char* a = luaL_checkstring(L, 1);
+    bool i = exists(a);
+    lua_pushboolean(L, i);
+    return 1;
 }
