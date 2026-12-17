@@ -46,7 +46,6 @@ local exe = executable {
     },
 
     libs = {
-        -- Ill figure this out later
         {
             "tomlc17",
             -- path = "...",
@@ -55,7 +54,7 @@ local exe = executable {
             make_command = "make",
             include = "src/",
             libs = "src/",
-            -- link = STATIC
+            link = STATIC
         },
         {
             "lua",
