@@ -6,6 +6,7 @@
 
 #include "aids.h"
 #include "globals.h"
+#include "drivers.h"
 #include <lauxlib.h>
 #include <lua.h>
 
@@ -55,6 +56,27 @@ CommandBuilder make_compiler(Allocator* alloc, Driver* driver) {
 }
 
 // if it returns a bool its optional
+
+CommandBuilder ar(lua_State* L, Driver* driver, const char* output) {
+    lua_pushstring(L, output);
+    auto alloc = &DEFAULT_ALLOCATOR;
+    Strings s = {};
+    da_init(&s, alloc);
+    call_and_append_strings(L, &s, driver->ar, 1);
+    const char* st = da_remove_ordered(&s, 0);
+    CommandBuilder cmd = command_create(alloc, st); 
+    da_foreach(i, &s) {
+        const char* arg = *i;
+        command_arg_cstr(&cmd, arg);
+    }
+    da_free_call(&s, d, free(d););
+    return cmd;
+}
+
+void add_shared(lua_State* L, Driver* driver, CommandBuilder* cmd) {
+    call_and_append_cmd(L, cmd, driver->shared, 0);
+}
+
 bool deps_parse(lua_State* L, Driver* driver, Strings* includes,
                 const char* path) {
     if (driver->deps_parse == LUA_NOREF)

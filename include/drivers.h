@@ -6,6 +6,9 @@
 CommandBuilder make_compiler(Allocator* alloc, Driver* driver);
 
 // if it returns a bool its optional
+CommandBuilder ar(lua_State* L, Driver* driver, const char* output);
+
+void add_shared(lua_State* L, Driver* driver, CommandBuilder* cmd);
 
 bool deps_parse(lua_State* L, Driver* driver, Strings* includes,
                 const char* path);

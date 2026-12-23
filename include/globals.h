@@ -14,6 +14,7 @@
 typedef enum LinkType {
     LINK_STATIC,
     LINK_DYNAMIC,
+    LINK_BOTH, //only valid when selecting targets in the lua, not for actual linking
 } LinkType;
 
 typedef struct Define Define;
@@ -68,8 +69,23 @@ struct Object {
     Strings includes;
 };
 
+typedef struct Archive Archive;
+struct Archive {
+    const char* output;
+    Strings sources;
+};
+
 typedef struct LinkExe LinkExe;
 struct LinkExe {
+    const char* output;
+    Strings sources;
+    Strings includes;
+    Strings search_link;
+    Libraries libraries;
+};
+
+typedef struct LinkShared LinkShared;
+struct LinkShared {
     const char* output;
     Strings sources;
     Strings includes;
@@ -94,6 +110,8 @@ typedef enum {
     TARGET_OBJECT,
     TARGET_LINK_EXE,
     TARGET_COMMAND,
+    TARGET_ARCHIVE,
+    TARGET_LINK_SHARED,
 } TargetType;
 
 typedef enum {
@@ -115,6 +133,8 @@ struct Target {
         Embed embed;
         Dir dir;
         Command command;
+        Archive archive;
+        LinkShared link_shared;
     } data;
 };
 
@@ -147,6 +167,8 @@ struct Driver {
     const char* cpp; // if not proviced, compiler doesn't support c++ files
     int deps;
     int dep_name;
+    int ar;
+    int shared;
     int deps_parse;
     int compile;
     int include;

@@ -67,9 +67,49 @@ bool luaL_checkboolean(lua_State* L, int index) {
 
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
+#define ACCESS _access
+#define EXECUTABLE(path) (ACCESS(path, 0) == 0)
+#define PATH_SEPARATOR ';'
+#define DIR_SEPARATOR '\\'
 #else
 #include <unistd.h>
+#define EXECUTABLE(path) (access(path, X_OK) == 0)
+#define PATH_SEPARATOR ':'
+#define DIR_SEPARATOR '/'
 #endif
+
+bool commandExists(const char* command) {
+    if (command == NULL) {
+        return false;
+    }
+    const char* path = getenv("PATH");
+    if (!path)
+        return false;
+
+    char* paths = strdup(path);
+    if (!paths)
+        return false;
+
+    bool found = false;
+    char* save = NULL;
+
+    for (char* dir = strtok_r(paths, (char[]){PATH_SEPARATOR, 0}, &save); dir;
+         dir = strtok_r(NULL, (char[]){PATH_SEPARATOR, 0}, &save)) {
+
+        char full_path[4096];
+        snprintf(full_path, sizeof(full_path), "%s%c%s", dir, DIR_SEPARATOR,
+                 command);
+
+        if (EXECUTABLE(full_path)) {
+            found = true;
+            break;
+        }
+    }
+
+    free(paths);
+    return found;
+}
 
 bool path_chdir(const char* path) {
 #ifdef _WIN32
@@ -298,6 +338,8 @@ RegisterLua(newDriver) {
         .command_to_use = NULL,
         .command_name = name,
         .cpp = LUA_VAL_REF(1, cpp, string, false, NULL),
+        .ar = getFunction(L, "ar", true),
+        .shared = getFunction(L, "shared", true),
         .deps = getFunction(L, "deps", false),
         .dep_name = getFunction(L, "dep_name", false),
         .deps_parse = getFunction(L, "deps_parse", false),
@@ -480,7 +522,79 @@ RegisterLua(cc_object) {
     return 0;
 }
 
+RegisterLua(cc_archive) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+
+    lua_rawgeti(L, 1, 1);
+    const char* name = LUA_CHECKSTRING_REF(-1);
+    lua_pop(L, 1);
+
+    log("[Debug]: added archive target %s\n", name);
+
+    const char* output = LUA_VAL_REF(1, output, string, true);
+
+    Strings sources = lua_get_strings(L, 1, "sources");
+    Strings depends = lua_get_strings(L, 1, "depends");
+
+    da_append(&project.artifacts,
+              ((Artifact){.path = output, .is_dir = false}));
+
+    hm_set(&project.targets, name,
+           ((Target){
+               .type = TARGET_ARCHIVE,
+               .description = LUA_VAL_REF(1, description, string, false),
+               .hidden = LUA_VAL(1, hidden, boolean, false),
+               .depends = depends,
+               .data.archive = ((Archive){
+                   .output = output,
+                   .sources = sources,
+               }),
+           }));
+
+    return 0;
+}
+
 RegisterLua(cc_executable) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+
+    lua_rawgeti(L, 1, 1);
+    const char* name = LUA_CHECKSTRING_REF(-1);
+    lua_pop(L, 1);
+
+    log("[Debug]: added executable target %s\n", name);
+
+    Strings sources = lua_get_strings(L, 1, "sources");
+    Strings depends = lua_get_strings(L, 1, "depends");
+    Strings includes = lua_get_strings(L, 1, "includes");
+    Strings search_link = lua_get_strings(L, 1, "search_link");
+    Libraries libraries = {};
+
+    const char* output = LUA_VAL_REF(1, output, string, true);
+    lua_get_libraries(L, 1, &libraries);
+
+    da_append(&project.artifacts,
+              ((Artifact){.path = output, .is_dir = false}));
+
+    hm_set(&project.targets, name,
+           ((Target){
+               .type = TARGET_LINK_EXE,
+               .description = LUA_VAL_REF(1, description, string, false),
+               .hidden = LUA_VAL(1, hidden, boolean, false),
+               .depends = depends,
+               .data.link_exe = ((LinkExe){
+                   .output = output,
+                   .sources = sources,
+                   .libraries = libraries,
+                   .search_link = search_link,
+                   .includes = includes,
+               }),
+           }));
+
+    return 0;
+}
+
+
+RegisterLua(cc_shared) {
     luaL_checktype(L, 1, LUA_TTABLE);
 
     lua_rawgeti(L, 1, 1);
@@ -801,6 +915,13 @@ RegisterLua(mkdir) {
 RegisterLua(exists) {
     const char* a = luaL_checkstring(L, 1);
     bool i = exists(a);
+    lua_pushboolean(L, i);
+    return 1;
+}
+
+RegisterLua(commandExists) {
+    const char* a = luaL_checkstring(L, 1);
+    bool i = commandExists(a);
     lua_pushboolean(L, i);
     return 1;
 }

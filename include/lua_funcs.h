@@ -20,3 +20,5 @@ char* pathJoinNormalize(Allocator* alloc, const char* a, const char* b);
 char* path_getcwd();
 
 bool path_chdir(const char* path);
+
+bool commandExists(const char* command);

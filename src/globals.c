@@ -14,7 +14,7 @@ __attribute__((constructor)) void init_globals() {
 __attribute__((destructor)) void destruct_globals() {
     da_free_call(&project.configs, d, { da_free(&d->defines); });
 
-    for(size_t i; i < driver_count; i++) {
+    for (size_t i; i < driver_count; i++) {
         FREE(&DEFAULT_ALLOCATOR, drivers[i].command_to_use);
     }
     hm_free_call(&project.targets, s, {
@@ -27,12 +27,21 @@ __attribute__((destructor)) void destruct_globals() {
             da_free(&d->data.object.sources);
             da_free(&d->data.object.includes);
             break;
+        case TARGET_ARCHIVE:
+            da_free(&d->data.object.sources);
+            break;
 
         case TARGET_LINK_EXE:
             da_free(&d->data.link_exe.includes);
             da_free(&d->data.link_exe.sources);
             da_free(&d->data.link_exe.libraries);
             da_free(&d->data.link_exe.search_link);
+            break;
+        case TARGET_LINK_SHARED:
+            da_free(&d->data.link_shared.includes);
+            da_free(&d->data.link_shared.sources);
+            da_free(&d->data.link_shared.libraries);
+            da_free(&d->data.link_shared.search_link);
             break;
         case TARGET_COMMAND:
             da_free(&d->data.command.args);

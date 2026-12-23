@@ -132,19 +132,6 @@ void add_compile_command(CompileCommands* cc, CommandBuilder* cmd,
 #error Unsupported platform
 #endif
 
-#ifdef _WIN32
-#include <io.h>
-#define ACCESS _access
-#define EXECUTABLE(path) (ACCESS(path, 0) == 0)
-#define PATH_SEPARATOR ';'
-#define DIR_SEPARATOR '\\'
-#else
-#include <unistd.h>
-#define EXECUTABLE(path) (access(path, X_OK) == 0)
-#define PATH_SEPARATOR ':'
-#define DIR_SEPARATOR '/'
-#endif
-
 const char* user_bin_prefix() {
 #ifdef _WIN32
     BOOL is_admin = FALSE;
@@ -211,38 +198,6 @@ const char* user_data_prefix() {
     snprintf(path, sizeof(path), "%s/.local/share", home);
     return path;
 #endif
-}
-
-bool commandExists(const char* command) {
-    if (command == NULL) {
-        return false;
-    }
-    const char* path = getenv("PATH");
-    if (!path)
-        return false;
-
-    char* paths = strdup(path);
-    if (!paths)
-        return false;
-
-    bool found = false;
-    char* save = NULL;
-
-    for (char* dir = strtok_r(paths, (char[]){PATH_SEPARATOR, 0}, &save); dir;
-         dir = strtok_r(NULL, (char[]){PATH_SEPARATOR, 0}, &save)) {
-
-        char full_path[4096];
-        snprintf(full_path, sizeof(full_path), "%s%c%s", dir, DIR_SEPARATOR,
-                 command);
-
-        if (EXECUTABLE(full_path)) {
-            found = true;
-            break;
-        }
-    }
-
-    free(paths);
-    return found;
 }
 
 void run_embed(const char* in, const char* out, const char* name) {
@@ -364,6 +319,7 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             print("[Info]: made dir '%s'\n", name);
         return t;
     }
+
     case TARGET_OBJECT: {
         target->state = STATE_CLEAN;
         Object obj = target->data.object;
@@ -477,6 +433,85 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             return true;
         }
         free(output_name);
+        return false;
+    }
+    case TARGET_LINK_SHARED: {
+        target->state = STATE_CLEAN;
+        LinkShared obj = target->data.link_shared;
+        bool deps_rebuild = false;
+        char* output_name = NULL;
+        if (!dirty) {
+            if (dep_name(L, driver, obj.output, &output_name)) {
+                Strings includes = {};
+                da_init(&includes, &DEFAULT_ALLOCATOR);
+                assert(deps_parse(L, driver, &includes, output_name),
+                       "[Error]: deps_parse must exist in driver\n");
+                deps_rebuild = needs_rebuild(obj.output, includes, false);
+                da_free_call(&includes, it, { free((void*)*it); });
+            }
+        }
+        if (needs_rebuild(obj.output, obj.sources, dirty || deps_rebuild)) {
+            CommandBuilder cmd = make_compiler(&DEFAULT_ALLOCATOR, driver);
+            add_standard(L, driver, &cmd, project.standard);
+            add_optimize(L, driver, &cmd, config->optimize);
+            add_shared(L, driver, &cmd);
+            if (output_name != NULL)
+                add_deps(L, driver, &cmd, output_name);
+            free(output_name);
+            if (config->debug_info)
+                add_debug_info(L, driver, &cmd);
+            if (config->sanitize)
+                add_sanitize(L, driver, &cmd);
+            da_foreach(def, &config->defines) {
+                add_define(L, driver, &cmd, def->name, def->value);
+            }
+            da_foreach(include, &obj.includes) {
+                add_include(L, driver, &cmd, *include);
+            }
+            da_foreach(link, &obj.search_link) {
+                add_search_link(L, driver, &cmd, *link);
+            }
+            da_foreach(library, &obj.libraries) {
+                add_link(L, driver, &cmd, library->name, library->link);
+            }
+            da_foreach(source, &obj.sources) {
+                command_arg_cstr(&cmd, *source);
+            }
+            add_output(L, driver, &cmd, obj.output);
+            int status = command_run(&cmd);
+            if (status != 0) {
+                String s = command_string(&cmd, &DEFAULT_ALLOCATOR);
+                panic("[Error]: '" STRING "' exited with %d\nexiting build\n",
+                      FMTSTRING(&s), status);
+            }
+            for (size_t i = 0; i < obj.sources.len; i++) {
+                const char* file = da_get(&obj.sources, i);
+                if (is_c_file(file)) {
+                    add_compile_command(cc, &cmd, obj.output, file);
+                }
+            }
+            command_destroy(&cmd);
+            print("[Info]: made shared '%s'\n", name);
+            return true;
+        }
+        free(output_name);
+        return false;
+    }
+    case TARGET_ARCHIVE: {
+        target->state = STATE_CLEAN;
+        Archive archive = target->data.archive;
+
+        if (needs_rebuild(archive.output, archive.sources, dirty)) {
+            CommandBuilder cmd = ar(L, driver, archive.output);
+            da_foreach(source, &archive.sources) {
+                const char* s = *source;
+                command_arg_cstr(&cmd, s);
+            }
+            command_run(&cmd);
+            command_destroy(&cmd);
+            print("[Info]: made archive '%s'\n", name);
+            return true;
+        }
         return false;
     }
     case TARGET_COMMAND: {
@@ -649,6 +684,9 @@ int main(int argc, char** argv) {
     lua_pushinteger(L, LINK_STATIC);
     lua_setglobal(L, "STATIC");
 
+    lua_pushinteger(L, LINK_BOTH);
+    lua_setglobal(L, "BOTH");
+
     lua_pushinteger(L, LINK_DYNAMIC);
     lua_setglobal(L, "DYNAMIC");
     luaL_openlibs(L);
@@ -736,8 +774,7 @@ int main(int argc, char** argv) {
                     remove(entry->path);
                 }
 
-                log("[Debug]: removed artifact %s\n",
-                    entry->path);
+                log("[Debug]: removed artifact %s\n", entry->path);
             } else {
                 log("[Debug]: artifact %s does not exist, skipping\n",
                     entry->path);
