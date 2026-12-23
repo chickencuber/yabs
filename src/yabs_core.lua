@@ -74,7 +74,7 @@ M.GCC = newDriver {
     --TASK(20261216-030542-793-n6-c32126de): make this properly handle dependencies with spaces in the name
     deps_parse = parse_d,
     ar = function(output)
-        return ar(), "rcs", output
+        return { ar(), "rcs", output }
     end,
     shared = function()
         return "-fPIC", "-shared"
@@ -135,7 +135,7 @@ M.CLANG = newDriver {
     --TASK(20261216-030542-793-n6-c32126de): make this properly handle dependencies with spaces in the name
     deps_parse = parse_d,
     ar = function(output)
-        return ar(), "rcs", output
+        return { ar(), "rcs", output }
     end,
     shared = function()
         return "-fPIC", "-shared"
@@ -204,6 +204,7 @@ local function random_id(n)
 end
 
 local function handle_deps(obj)
+    if not obj.libs then return end
     local lib_dir = pathJoin(USER_DATA_PREFIX, "yabs")
     if not exists(lib_dir) then
         mkdir(lib_dir)
@@ -267,13 +268,13 @@ local done_build = {}
 
 local function do_dirs(obj)
     local build_dir = obj.build_dir or "build"
+    if done_build[build_dir] then
+        return build_dir, done_build[build_dir][1], done_build[build_dir][2], done_build[build_dir][3]
+    end
     local base_dir = "_" .. obj[1] .. "_dir:" .. random_id(5)
     local config_dir = "_" .. obj[1] .. "_dir_" .. CONFIG .. ":" .. random_id(5)
     local targetDir = pathJoin(build_dir, CONFIG)
-    if done_build[build_dir] then
-        return build_dir, base_dir, config_dir, targetDir
-    end
-    done_build[build_dir] = true
+    done_build[build_dir] = { base_dir, config_dir, targetDir }
     dir {
         base_dir,
         dir = build_dir,
@@ -290,7 +291,8 @@ local function do_dirs(obj)
 end
 
 local function comp_sources(obj, config_dir, targetDir)
-    local link_depends = { config_dir }
+    local link_depends = obj.depends or {}
+    table.insert(link_depends, config_dir)
     local link_src = {}
 
     for _, source in ipairs(obj.sources) do
@@ -323,6 +325,10 @@ function M.library(obj)
     local _build_dir, _base_dir, config_dir, targetDir = do_dirs(obj)
     local link_depends, link_src = comp_sources(obj, config_dir, targetDir)
 
+    local C = {}
+    local n = {}
+    local d = {}
+
     if obj.type == SHARED or obj.type == BOTH then
         handle_deps(obj)
         local link_n = "_" .. obj[1] .. "_dir_shared_" .. CONFIG .. ":" .. random_id(5)
@@ -337,6 +343,12 @@ function M.library(obj)
             depends = link_depends,
             search_link = obj.search_link,
         }
+        n.out = shared_out
+        table.insert(d, link_n)
+    end
+    if obj.type == BOTH then
+        C.shared = n
+        n = {}
     end
     if obj.type == STATIC or obj.type == BOTH then
         local link_n = "_" .. obj[1] .. "_dir_static_" .. CONFIG .. ":" .. random_id(5)
@@ -348,7 +360,20 @@ function M.library(obj)
             output = static_out,
             depends = link_depends,
         }
+        n.out = static_out
+        table.insert(d, link_n)
     end
+    if obj.type == BOTH then
+        C.static = n
+        n = C
+    end
+    command {
+        obj[1],
+        hidden = obj.hidden,
+        run_if_change = true,
+        depends = d
+    }
+    return n
 end
 
 function M.executable(obj)

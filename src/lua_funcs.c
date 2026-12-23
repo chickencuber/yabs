@@ -13,6 +13,13 @@
 
 #include "globals.h"
 
+#define hm_set_if_not(hm, k, v)                                                \
+    do {                                                                       \
+        if (hm_has(hm, k))                                                     \
+            break;                                                             \
+        hm_set(hm, k, v);                                                      \
+    } while (0)
+
 // not sure if this name actually describes what this does well
 #define Optional(a, ...) a
 
@@ -476,14 +483,14 @@ RegisterLua(embed) {
     da_append(&project.artifacts,
               ((Artifact){.path = output, .is_dir = false}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_EMBED,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .data.embed = embed,
-               .depends = depends,
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_EMBED,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .data.embed = embed,
+                      .depends = depends,
+                  }));
 
     return 0;
 }
@@ -506,18 +513,18 @@ RegisterLua(cc_object) {
     da_append(&project.artifacts,
               ((Artifact){.path = output, .is_dir = false}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_OBJECT,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.object = ((Object){
-                   .output = output,
-                   .sources = sources,
-                   .includes = includes,
-               }),
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_OBJECT,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .depends = depends,
+                      .data.object = ((Object){
+                          .output = output,
+                          .sources = sources,
+                          .includes = includes,
+                      }),
+                  }));
 
     return 0;
 }
@@ -539,17 +546,17 @@ RegisterLua(cc_archive) {
     da_append(&project.artifacts,
               ((Artifact){.path = output, .is_dir = false}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_ARCHIVE,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.archive = ((Archive){
-                   .output = output,
-                   .sources = sources,
-               }),
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_ARCHIVE,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .depends = depends,
+                      .data.archive = ((Archive){
+                          .output = output,
+                          .sources = sources,
+                      }),
+                  }));
 
     return 0;
 }
@@ -575,24 +582,23 @@ RegisterLua(cc_executable) {
     da_append(&project.artifacts,
               ((Artifact){.path = output, .is_dir = false}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_LINK_EXE,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.link_exe = ((LinkExe){
-                   .output = output,
-                   .sources = sources,
-                   .libraries = libraries,
-                   .search_link = search_link,
-                   .includes = includes,
-               }),
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_LINK_EXE,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .depends = depends,
+                      .data.link_exe = ((LinkExe){
+                          .output = output,
+                          .sources = sources,
+                          .libraries = libraries,
+                          .search_link = search_link,
+                          .includes = includes,
+                      }),
+                  }));
 
     return 0;
 }
-
 
 RegisterLua(cc_shared) {
     luaL_checktype(L, 1, LUA_TTABLE);
@@ -615,20 +621,20 @@ RegisterLua(cc_shared) {
     da_append(&project.artifacts,
               ((Artifact){.path = output, .is_dir = false}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_LINK_EXE,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.link_exe = ((LinkExe){
-                   .output = output,
-                   .sources = sources,
-                   .libraries = libraries,
-                   .search_link = search_link,
-                   .includes = includes,
-               }),
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_LINK_SHARED,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .depends = depends,
+                      .data.link_exe = ((LinkExe){
+                          .output = output,
+                          .sources = sources,
+                          .libraries = libraries,
+                          .search_link = search_link,
+                          .includes = includes,
+                      }),
+                  }));
 
     return 0;
 }
@@ -648,16 +654,16 @@ RegisterLua(dir) {
     da_append(&project.artifacts,
               ((Artifact){.path = dir_name, .is_dir = true}));
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_DIR,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.dir = ((Dir){
-                   .dir_name = dir_name,
-               }),
-           }));
+    hm_set_if_not(&project.targets, name,
+                  ((Target){
+                      .type = TARGET_DIR,
+                      .description = LUA_VAL_REF(1, description, string, false),
+                      .hidden = LUA_VAL(1, hidden, boolean, false),
+                      .depends = depends,
+                      .data.dir = ((Dir){
+                          .dir_name = dir_name,
+                      }),
+                  }));
 
     return 0;
 }
@@ -726,20 +732,21 @@ RegisterLua(command) {
 
     lua_pop(L, 1);
 
-    hm_set(&project.targets, name,
-           ((Target){
-               .type = TARGET_COMMAND,
-               .description = LUA_VAL_REF(1, description, string, false),
-               .hidden = LUA_VAL(1, hidden, boolean, false),
-               .depends = depends,
-               .data.command = ((Command){
-                   .callback = callback,
-                   .required_args = LUA_VAL(1, required, integer, false, 0),
-                   .variadic = variadic,
-                   .run_if_change = run_if_change,
-                   .args = args,
-               }),
-           }));
+    hm_set_if_not(
+        &project.targets, name,
+        ((Target){
+            .type = TARGET_COMMAND,
+            .description = LUA_VAL_REF(1, description, string, false),
+            .hidden = LUA_VAL(1, hidden, boolean, false),
+            .depends = depends,
+            .data.command = ((Command){
+                .callback = callback,
+                .required_args = LUA_VAL(1, required, integer, false, 0),
+                .variadic = variadic,
+                .run_if_change = run_if_change,
+                .args = args,
+            }),
+        }));
 
     return 0;
 }
@@ -768,6 +775,24 @@ RegisterLua(fileName) {
     }
 
     lua_pushstring(L, filename);
+    return 1;
+}
+
+RegisterLua(dirName) {
+    const char* path = luaL_checkstring(L, 1);
+    const char* end = path;
+
+    for (const char* p = path; *p; p++) {
+        if (*p == '/' || *p == '\\')
+            end = p;
+    }
+
+    if (end == path) {
+        lua_pushstring(L, ".");
+        return 1;
+    }
+
+    lua_pushlstring(L, path, (size_t)(end - path));
     return 1;
 }
 

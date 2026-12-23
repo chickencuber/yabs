@@ -69,7 +69,7 @@ CommandBuilder ar(lua_State* L, Driver* driver, const char* output) {
         const char* arg = *i;
         command_arg_cstr(&cmd, arg);
     }
-    da_free_call(&s, d, free(d););
+    da_free_call(&s, d, free((void*)*d););
     return cmd;
 }
 

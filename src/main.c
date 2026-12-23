@@ -409,11 +409,11 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             da_foreach(link, &obj.search_link) {
                 add_search_link(L, driver, &cmd, *link);
             }
-            da_foreach(library, &obj.libraries) {
-                add_link(L, driver, &cmd, library->name, library->link);
-            }
             da_foreach(source, &obj.sources) {
                 command_arg_cstr(&cmd, *source);
+            }
+            da_foreach(library, &obj.libraries) {
+                add_link(L, driver, &cmd, library->name, library->link);
             }
             add_output(L, driver, &cmd, obj.output);
             int status = command_run(&cmd);
@@ -471,11 +471,11 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
             da_foreach(link, &obj.search_link) {
                 add_search_link(L, driver, &cmd, *link);
             }
-            da_foreach(library, &obj.libraries) {
-                add_link(L, driver, &cmd, library->name, library->link);
-            }
             da_foreach(source, &obj.sources) {
                 command_arg_cstr(&cmd, *source);
+            }
+            da_foreach(library, &obj.libraries) {
+                add_link(L, driver, &cmd, library->name, library->link);
             }
             add_output(L, driver, &cmd, obj.output);
             int status = command_run(&cmd);
@@ -508,6 +508,7 @@ bool build_target(lua_State* L, Driver* driver, Targets* targets,
                 command_arg_cstr(&cmd, s);
             }
             command_run(&cmd);
+            free((void*)cmd.program);
             command_destroy(&cmd);
             print("[Info]: made archive '%s'\n", name);
             return true;
