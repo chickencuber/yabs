@@ -830,6 +830,7 @@ RegisterLua(run) {
 
     CommandBuilder cmd = command_create(&DEFAULT_ALLOCATOR, executable);
 
+    // Arguments
     size_t len = lua_rawlen(L, 2);
 
     for (size_t i = 1; i <= len; i++) {
@@ -839,6 +840,21 @@ RegisterLua(run) {
         command_arg_cstr(&cmd, arg);
 
         lua_pop(L, 1);
+    }
+
+    // Optional environment variables
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+
+        lua_pushnil(L);
+        while (lua_next(L, 3) != 0) {
+            const char* key = luaL_checkstring(L, -2);
+            const char* value = luaL_checkstring(L, -1);
+
+            command_env_cstr(&cmd, key, value);
+
+            lua_pop(L, 1);
+        }
     }
 
     int status = command_run(&cmd);

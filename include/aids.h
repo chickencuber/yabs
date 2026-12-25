@@ -473,28 +473,6 @@ IMPORT char* str_to_cstr(Str, Allocator*);
 IMPORT String str_to_string(Str, Allocator*);
 
 /* ------------------------------------------------------------------------- */
-/* CommandBuilder                                                            */
-/* ------------------------------------------------------------------------- */
-typedef struct {
-    const char* program;
-    DA(String) args;
-    Allocator* alloc;
-} CommandBuilder;
-
-IMPORT CommandBuilder command_create(Allocator* alloc, const char* program);
-IMPORT void command_arg(CommandBuilder* cmd, String arg);
-IMPORT void command_arg_cstr(CommandBuilder* cmd, const char* arg);
-IMPORT void command_argf(CommandBuilder* cmd, const char* fmt, ...)
-    __attribute__((format(printf, 2, 3)));
-IMPORT void command_vargf(CommandBuilder* cmd, const char* fmt, va_list args); 
-    __attribute__((format(printf, 2, 0)));
-IMPORT void command_clear(CommandBuilder* cmd);
-IMPORT void command_destroy(CommandBuilder* cmd);
-
-IMPORT String command_string(CommandBuilder* cmd, Allocator* alloc);
-IMPORT int command_run(CommandBuilder* cmd);
-
-/* ------------------------------------------------------------------------- */
 /* Hash maps                                                                 */
 /* ------------------------------------------------------------------------- */
 
@@ -740,6 +718,32 @@ IMPORT bool hm_equals_int(int, int);
         sprintf(__txt, text, ##__VA_ARGS__);                                   \
         __txt;                                                                 \
     })
+
+/* ------------------------------------------------------------------------- */
+/* CommandBuilder                                                            */
+/* ------------------------------------------------------------------------- */
+typedef struct {
+    const char* program;
+    DA(String) args;
+    HM(const char*, String) env;
+    Allocator* alloc;
+} CommandBuilder;
+
+IMPORT CommandBuilder command_create(Allocator* alloc, const char* program);
+IMPORT void command_arg(CommandBuilder* cmd, String arg);
+IMPORT void command_arg_cstr(CommandBuilder* cmd, const char* arg);
+IMPORT void command_argf(CommandBuilder* cmd, const char* fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+IMPORT void command_vargf(CommandBuilder* cmd, const char* fmt, va_list args);
+__attribute__((format(printf, 2, 0)));
+IMPORT void command_clear(CommandBuilder* cmd);
+IMPORT void command_destroy(CommandBuilder* cmd);
+
+IMPORT String command_string(CommandBuilder* cmd, Allocator* alloc);
+IMPORT int command_run(CommandBuilder* cmd);
+IMPORT void command_env(CommandBuilder* cmd, const char* key, String value);
+IMPORT void command_env_cstr(CommandBuilder* cmd, const char* key,
+                             const char* value);
 #endif /* AIDS */
 
 #ifdef AIDS_IMPLEMENTATION
@@ -1378,6 +1382,15 @@ EXPORT void scratch_destroy(ScratchAllocator* self) {
     self->last = NULL;
 }
 
+EXPORT void command_env(CommandBuilder* cmd, const char* key, String value) {
+    hm_set(&cmd->env, key, value);
+}
+
+EXPORT void command_env_cstr(CommandBuilder* cmd, const char* key,
+                             const char* value) {
+    command_env(cmd, key, string_from(value, cmd->alloc));
+}
+
 EXPORT void command_argf(CommandBuilder* cmd, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
@@ -1398,6 +1411,7 @@ EXPORT CommandBuilder command_create(Allocator* alloc, const char* program) {
     };
 
     da_init(&cmd.args, alloc);
+    hm_init(&cmd.env, alloc);
     return cmd;
 }
 
@@ -1413,11 +1427,13 @@ EXPORT void command_clear(CommandBuilder* cmd) {
     for (size_t i = 0; i < cmd->args.len; i++)
         da_free(&cmd->args.data[i]);
     da_free(&cmd->args);
+    hm_free_call(&cmd->env, i, { da_free(&i->value); });
 }
 
 EXPORT void command_destroy(CommandBuilder* cmd) {
     command_clear(cmd);
-    da_free(&cmd->args);
+    da_free_call(&cmd->args, i, { da_free(i); });
+    hm_free_call(&cmd->env, i, { da_free(&i->value); });
 
     cmd->program = NULL;
     cmd->alloc = NULL;
@@ -1443,10 +1459,8 @@ EXPORT String command_string(CommandBuilder* cmd, Allocator* alloc) {
 
     for (size_t i = 0; i < cmd->args.len; i++) {
         append_cstr(&out, " ");
-        command_append_quoted(
-            &out,
-            str_from_parts(cmd->args.data[i].data, cmd->args.data[i].len)
-        );
+        command_append_quoted(&out, str_from_parts(cmd->args.data[i].data,
+                                                   cmd->args.data[i].len));
     }
 
     return out;
@@ -1457,6 +1471,36 @@ EXPORT String command_string(CommandBuilder* cmd, Allocator* alloc) {
 #endif
 
 EXPORT int command_run(CommandBuilder* cmd) {
+    // Save the previous values so we can restore the environment afterward.
+    HM(const char*, String) old_env = {0};
+    hm_init(&old_env, cmd->alloc);
+
+    for (size_t i = 0; i < cmd->env.buckets.len; i++) {
+        da_foreach(entry, &cmd->env.buckets.data[i]) {
+            const char* old = getenv(entry->key);
+
+            if (old != NULL)
+                hm_set(&old_env, entry->key, string_from(old, cmd->alloc));
+        }
+    }
+
+    // Apply the requested environment variables.
+    for (size_t i = 0; i < cmd->env.buckets.len; i++) {
+        da_foreach(entry, &cmd->env.buckets.data[i]) {
+            char* value = from_string(&entry->value, cmd->alloc);
+            if (!value)
+                goto cleanup;
+
+#ifdef _WIN32
+            SetEnvironmentVariableA(entry->key, value);
+#else
+            setenv(entry->key, value, 1);
+#endif
+
+            FREE(cmd->alloc, value);
+        }
+    }
+
     String str = command_string(cmd, cmd->alloc);
     char* s = from_string(&str, cmd->alloc);
 
@@ -1469,12 +1513,35 @@ EXPORT int command_run(CommandBuilder* cmd) {
     FREE(cmd->alloc, s);
     da_free(&str);
 
+    // Restore the original environment.
+    for (size_t i = 0; i < cmd->env.buckets.len; i++) {
+        da_foreach(entry, &cmd->env.buckets.data[i]) {
+            String* old = hm_get(&old_env, entry->key);
+
+            if (old) {
+                char* value = from_string(old, cmd->alloc);
+#ifdef _WIN32
+                SetEnvironmentVariableA(entry->key, value);
+#else
+                setenv(entry->key, value, 1);
+#endif
+                FREE(cmd->alloc, value);
+            } else {
+#ifdef _WIN32
+                SetEnvironmentVariableA(entry->key, NULL);
+#else
+                unsetenv(entry->key);
+#endif
+            }
+        }
+    }
+
+    hm_free_call(&old_env, entry, { da_free(&entry->value); });
+
+#ifndef _WIN32
     if (result == -1)
         return -1;
 
-#ifdef _WIN32
-    return result;
-#else
     if (WIFEXITED(result))
         return WEXITSTATUS(result);
 
@@ -1482,7 +1549,13 @@ EXPORT int command_run(CommandBuilder* cmd) {
         return 128 + WTERMSIG(result);
 
     return -1;
+#else
+    return result;
 #endif
+
+cleanup:
+    hm_free_call(&old_env, entry, { da_free(&entry->value); });
+    return -1;
 }
 
 #endif /* AIDS_IMPLEMENTATION_H */

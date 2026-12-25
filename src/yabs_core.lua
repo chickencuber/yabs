@@ -408,9 +408,9 @@ function M.executable(obj)
         out = exe_out
     }
 
-    function C:run(args)
+    function C:run(args, env)
         print(("[Info]: running '%s'"):format(self.out))
-        run(self.out, args)
+        run(self.out, args, env or {})
     end
 
     function C:install(prefix)
